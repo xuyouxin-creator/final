@@ -33,6 +33,12 @@ public:
     double getTotalExpense() const;
     double getNetFlow() const; // Current Net Assets
     std::map<std::string, double> getExpensesByCategory() const;
+
+    // Monthly breakdown functions
+    std::vector<std::string> getAvailableMonths() const;
+    double getMonthlyIncome(const std::string& month) const;
+    double getMonthlyExpense(const std::string& month) const;
+    std::map<std::string, double> getMonthlyExpensesByCategory(const std::string& month) const;
 };
 
 #endif // FINANCE_MANAGER_H

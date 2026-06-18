@@ -1,6 +1,7 @@
 #include "finance_manager.h"
 #include "file_helper.h"
 #include <algorithm>
+#include <set>
 
 FinanceManager::FinanceManager(const std::string& path)
     : filePath(path), nextId(1) {}
@@ -98,6 +99,53 @@ std::map<std::string, double> FinanceManager::getExpensesByCategory() const {
     std::map<std::string, double> categoryMap;
     for (const auto& tx : transactions) {
         if (tx->getType() == "Expense") {
+            Expense* exp = dynamic_cast<Expense*>(tx.get());
+            if (exp) {
+                categoryMap[exp->getCategory()] += exp->getAmount();
+            }
+        }
+    }
+    return categoryMap;
+}
+
+std::vector<std::string> FinanceManager::getAvailableMonths() const {
+    std::set<std::string> monthSet;
+    for (const auto& tx : transactions) {
+        std::string date = tx->getDate();
+        if (date.length() >= 7) {
+            monthSet.insert(date.substr(0, 7)); // extracts YYYY-MM
+        }
+    }
+    std::vector<std::string> months(monthSet.begin(), monthSet.end());
+    // Sort descending so newer months are listed first
+    std::sort(months.begin(), months.end(), std::greater<std::string>());
+    return months;
+}
+
+double FinanceManager::getMonthlyIncome(const std::string& month) const {
+    double total = 0.0;
+    for (const auto& tx : transactions) {
+        if (tx->getType() == "Income" && tx->getDate().substr(0, 7) == month) {
+            total += tx->getAmount();
+        }
+    }
+    return total;
+}
+
+double FinanceManager::getMonthlyExpense(const std::string& month) const {
+    double total = 0.0;
+    for (const auto& tx : transactions) {
+        if (tx->getType() == "Expense" && tx->getDate().substr(0, 7) == month) {
+            total += tx->getAmount();
+        }
+    }
+    return total;
+}
+
+std::map<std::string, double> FinanceManager::getMonthlyExpensesByCategory(const std::string& month) const {
+    std::map<std::string, double> categoryMap;
+    for (const auto& tx : transactions) {
+        if (tx->getType() == "Expense" && tx->getDate().substr(0, 7) == month) {
             Expense* exp = dynamic_cast<Expense*>(tx.get());
             if (exp) {
                 categoryMap[exp->getCategory()] += exp->getAmount();

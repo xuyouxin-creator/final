@@ -4,8 +4,10 @@
 #include <iomanip>
 #include <memory>
 #include <map>
+#include <set>
 #include <conio.h>
 #include "finance_manager.h"
+#include "user_manager.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -62,6 +64,29 @@ std::string readString(const std::string& prompt, bool allowEmpty = false) {
         }
         std::cout << "❌ 輸入內容不可為空，請重新輸入。\n";
     }
+}
+
+// Read password with masking (*)
+std::string readPassword(const std::string& prompt) {
+    std::cout << prompt;
+    std::string password;
+    char ch;
+    while (true) {
+        ch = _getch();
+        if (ch == 13 || ch == 10) { // Enter key
+            std::cout << std::endl;
+            break;
+        } else if (ch == 8) { // Backspace key
+            if (!password.empty()) {
+                password.pop_back();
+                std::cout << "\b \b"; // Erase character on terminal
+            }
+        } else if (ch >= 32 && ch <= 126) { // Printable chars
+            password.push_back(ch);
+            std::cout << "*";
+        }
+    }
+    return password;
 }
 
 bool isValidDate(const std::string& dateStr) {
@@ -299,7 +324,7 @@ void handleTransactionSubmenu(FinanceManager& manager) {
 void handleCashFlowReport(const FinanceManager& manager) {
     std::cout << "\033[H\033[J";
     std::cout << "==================================================\n";
-    std::cout << "               收支財務總覽 (淨存額)\n";
+    std::cout << "               收支財務總覽 (所有時間)\n";
     std::cout << "==================================================\n";
     double income = manager.getTotalIncome();
     double expense = manager.getTotalExpense();
@@ -318,13 +343,55 @@ void handleCashFlowReport(const FinanceManager& manager) {
     _getch();
 }
 
+void handleMonthlyCashFlowReport(const FinanceManager& manager) {
+    std::vector<std::string> months = manager.getAvailableMonths();
+    if (months.empty()) {
+        std::cout << "\033[H\033[J";
+        std::cout << "==================================================\n";
+        std::cout << "               按月份查看收支總覽\n";
+        std::cout << "==================================================\n";
+        std::cout << "目前尚無任何交易歷史月份。\n";
+        std::cout << "==================================================\n";
+        std::cout << "\n按任意鍵返回...";
+        _getch();
+        return;
+    }
+
+    std::vector<std::string> options = months;
+    options.push_back("返回上一頁");
+
+    int choice = getMenuSelection(options, "請選擇欲查看收支的月份");
+    if (choice >= 0 && choice < static_cast<int>(months.size())) {
+        std::string selectedMonth = months[choice];
+        double income = manager.getMonthlyIncome(selectedMonth);
+        double expense = manager.getMonthlyExpense(selectedMonth);
+        double net = income - expense;
+
+        std::cout << "\033[H\033[J";
+        std::cout << "==================================================\n";
+        std::cout << "             單月收支財務總覽 (" << selectedMonth << ")\n";
+        std::cout << "==================================================\n";
+        std::cout << "  該月總收入:   $" << std::fixed << std::setprecision(2) << income << "\n";
+        std::cout << "  該月總支出:   $" << std::fixed << std::setprecision(2) << expense << "\n";
+        std::cout << "  ------------------------------------------------\n";
+        if (net >= 0) {
+            std::cout << "  單月淨存額:   +$" << std::fixed << std::setprecision(2) << net << " (盈餘)\n";
+        } else {
+            std::cout << "  單月淨存額:   -$" << std::fixed << std::setprecision(2) << -net << " (透支！)\n";
+        }
+        std::cout << "==================================================\n";
+        std::cout << "\n按任意鍵返回選單...";
+        _getch();
+    }
+}
+
 void handleExpensesByCategoryReport(const FinanceManager& manager) {
     auto categories = manager.getExpensesByCategory();
     double totalExpense = manager.getTotalExpense();
     
     std::cout << "\033[H\033[J";
     std::cout << "==================================================\n";
-    std::cout << "               支出類別統計分析\n";
+    std::cout << "               支出類別統計分析 (所有時間)\n";
     std::cout << "==================================================\n";
     if (categories.empty() || totalExpense <= 0) {
         std::cout << "目前無任何支出記錄可供分析。\n";
@@ -348,10 +415,62 @@ void handleExpensesByCategoryReport(const FinanceManager& manager) {
     _getch();
 }
 
+void handleMonthlyExpensesByCategoryReport(const FinanceManager& manager) {
+    std::vector<std::string> months = manager.getAvailableMonths();
+    if (months.empty()) {
+        std::cout << "\033[H\033[J";
+        std::cout << "==================================================\n";
+        std::cout << "             單月支出類別統計分析\n";
+        std::cout << "==================================================\n";
+        std::cout << "目前尚無任何交易歷史月份。\n";
+        std::cout << "==================================================\n";
+        std::cout << "\n按任意鍵返回...";
+        _getch();
+        return;
+    }
+
+    std::vector<std::string> options = months;
+    options.push_back("返回上一頁");
+
+    int choice = getMenuSelection(options, "請選擇欲查看支出的月份");
+    if (choice >= 0 && choice < static_cast<int>(months.size())) {
+        std::string selectedMonth = months[choice];
+        auto categories = manager.getMonthlyExpensesByCategory(selectedMonth);
+        double totalExpense = manager.getMonthlyExpense(selectedMonth);
+
+        std::cout << "\033[H\033[J";
+        std::cout << "==================================================\n";
+        std::cout << "             單月支出類別統計 (" << selectedMonth << ")\n";
+        std::cout << "==================================================\n";
+        if (categories.empty() || totalExpense <= 0) {
+            std::cout << "該月份沒有任何支出記錄。\n";
+        } else {
+            std::cout << std::left << std::setw(15) << "支出類別" << " | " << std::setw(12) << "總金額" << " | 比例 | 比例圖\n";
+            std::cout << "--------------------------------------------------\n";
+            for (const auto& pair : categories) {
+                double pct = (pair.second / totalExpense) * 100.0;
+                int bars = static_cast<int>(pct / 4); // 1 bar per 4%
+                std::string barStr(bars, '#');
+                std::cout << std::left << std::setw(15) << pair.first << " | "
+                          << "$" << std::setw(11) << std::fixed << std::setprecision(2) << pair.second << " | "
+                          << std::setw(5) << std::fixed << std::setprecision(1) << pct << "% | "
+                          << barStr << "\n";
+            }
+            std::cout << "--------------------------------------------------\n";
+            std::cout << "該月總支出金額: $" << std::fixed << std::setprecision(2) << totalExpense << "\n";
+        }
+        std::cout << "==================================================\n";
+        std::cout << "\n按任意鍵返回選單...";
+        _getch();
+    }
+}
+
 void handleReportsSubmenu(const FinanceManager& manager) {
     std::vector<std::string> options = {
-        "收支財務總覽 (淨存額)",
-        "支出類別統計比例",
+        "收支財務總覽 (所有時間)",
+        "依月份查看收支總覽 (按月篩選)",
+        "支出類別統計比例 (所有時間)",
+        "依月份查看支出類別比例 (按月篩選)",
         "返回主選單"
     };
 
@@ -360,9 +479,69 @@ void handleReportsSubmenu(const FinanceManager& manager) {
         if (choice == 0) {
             handleCashFlowReport(manager);
         } else if (choice == 1) {
+            handleMonthlyCashFlowReport(manager);
+        } else if (choice == 2) {
             handleExpensesByCategoryReport(manager);
+        } else if (choice == 3) {
+            handleMonthlyExpensesByCategoryReport(manager);
         } else {
             break;
+        }
+    }
+}
+
+// User registration & login controller loop
+std::string handleUserSession(UserManager& userManager) {
+    std::vector<std::string> menuOptions = {
+        "登入現有帳號 (Login)",
+        "註冊全新帳號 (Register)",
+        "離開系統 (Exit)"
+    };
+
+    while (true) {
+        int choice = getMenuSelection(menuOptions, "個人財務管理系統 - 登入入口");
+        if (choice == 0) {
+            std::cout << "\033[H\033[J";
+            std::cout << "==================================================\n";
+            std::cout << "               帳號登入驗證\n";
+            std::cout << "==================================================\n";
+            std::string username = readString("請輸入帳號名稱: ");
+            std::string password = readPassword("請輸入帳號密碼: ");
+
+            if (userManager.authenticateUser(username, password)) {
+                std::cout << "\n🎉 登入成功！歡迎回來，" << username << "。\n";
+                std::cout << "按任意鍵進入帳本...";
+                _getch();
+                return username;
+            } else {
+                std::cout << "\n❌ 登入失敗！帳號或密碼錯誤。\n";
+                std::cout << "按任意鍵返回...";
+                _getch();
+            }
+        } 
+        else if (choice == 1) {
+            std::cout << "\033[H\033[J";
+            std::cout << "==================================================\n";
+            std::cout << "               註冊全新帳號\n";
+            std::cout << "==================================================\n";
+            std::string username = readString("請輸入新註冊帳號名稱: ");
+            if (userManager.userExists(username)) {
+                std::cout << "\n❌ 註冊失敗！該帳號已存在，請使用其他名稱。\n";
+                std::cout << "按任意鍵返回...";
+                _getch();
+                continue;
+            }
+            std::string password = readPassword("請輸入新註冊帳號密碼: ");
+            if (userManager.registerUser(username, password)) {
+                std::cout << "\n🎉 帳號註冊成功！現在您可以登入此帳號。\n";
+            } else {
+                std::cout << "\n❌ 帳號註冊失敗！寫入認證檔時發生錯誤。\n";
+            }
+            std::cout << "按任意鍵返回...";
+            _getch();
+        } 
+        else {
+            return "";
         }
     }
 }
@@ -370,13 +549,28 @@ void handleReportsSubmenu(const FinanceManager& manager) {
 int main() {
     setupConsole();
     
-    // Auto load data from wallet_data.csv
-    FinanceManager manager("wallet_data.csv");
-    std::cout << "系統初始化，讀取資料檔案中...\n";
+    // User credentials file path in root directory
+    UserManager userManager("users.csv");
+    if (!userManager.loadUsers()) {
+        std::cerr << "Warning: Fails to load user database users.csv." << std::endl;
+    }
+
+    std::string loggedInUser = handleUserSession(userManager);
+    if (loggedInUser.empty()) {
+        std::cout << "\n謝謝使用，系統已結束。\n";
+        return 0;
+    }
+
+    // Dynamic ledger file bound to the logged-in username
+    std::string dbName = "wallet_data_" + loggedInUser + ".csv";
+    FinanceManager manager(dbName);
+    
+    std::cout << "\033[H\033[J";
+    std::cout << "正在載入您的專屬帳本 [" << dbName << "]...\n";
     if (manager.loadData()) {
-        std::cout << "✅ 歷史數據載入成功！\n";
+        std::cout << "✅ 資料載入成功！共讀入 " << manager.getTransactions().size() << " 筆歷史記錄。\n";
     } else {
-        std::cout << "⚠️  無歷史數據檔或讀取失敗。系統已自動初始化全新帳本。\n";
+        std::cout << "⚠️  讀取失敗。已為您建立全新的空白記帳檔。\n";
     }
     std::cout << "按任意鍵進入主選單...";
     _getch();
@@ -387,18 +581,20 @@ int main() {
         "儲存並離開"
     };
 
+    std::string menuTitle = "個人財務管理系統 - 目前使用者: " + loggedInUser;
+
     while (true) {
-        int choice = getMenuSelection(mainMenuOptions, "個人財務管理系統 (v1.0)");
+        int choice = getMenuSelection(mainMenuOptions, menuTitle);
         if (choice == 0) {
             handleTransactionSubmenu(manager);
         } else if (choice == 1) {
             handleReportsSubmenu(manager);
         } else if (choice == 2) {
-            std::cout << "\n正在儲存記帳資料，請稍後...\n";
+            std::cout << "\n正在儲存您的流水帳，請稍後...\n";
             if (manager.saveData()) {
                 std::cout << "✅ 所有資料已安全存檔！謝謝使用。\n";
             } else {
-                std::cout << "❌ 存檔失敗！請檢查權限或硬碟空間。\n";
+                std::cout << "❌ 存檔失敗！請檢查系統寫入權限。\n";
                 _getch();
             }
             break;
